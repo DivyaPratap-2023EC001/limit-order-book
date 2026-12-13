@@ -27,6 +27,11 @@ public:
     std::optional<Price> best_bid() const;
     std::optional<Price> best_ask() const;
     Quantity volume_at(Side side, Price price) const;   // total resting quantity at a level
+
+    // The best `max_levels` price levels of one side, best price first.
+    // Buy side: highest price first. Sell side: lowest price first.
+    std::vector<DepthLevel> top_levels(Side side, std::size_t max_levels) const;
+
     std::size_t order_count() const;                    // resting orders only
     bool contains(OrderId id) const;
 

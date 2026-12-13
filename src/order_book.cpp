@@ -9,11 +9,9 @@ namespace lob {
 
 namespace {
 
-// A market order is a limit order at an extreme price that is never rested.
 constexpr Price kMarketBuyPrice  = std::numeric_limits<Price>::max();
 constexpr Price kMarketSellPrice = 0;
 
-// Does an incoming order accept a trade at the resting price?
 bool crosses(const Order& incoming, Price resting_price) {
     return incoming.side == Side::Buy ? resting_price <= incoming.price
                                       : resting_price >= incoming.price;
@@ -21,50 +19,30 @@ bool crosses(const Order& incoming, Price resting_price) {
 
 }  // namespace
 
-// ---------------------------------------------------------------------------
-// match(): trade the incoming order against the other side of the book.
-//
-//   incoming : the new order (its quantity shrinks as it gets filled)
-//   opposite : the other side. For a BUY order this is the asks (sellers),
-//              for a SELL order this is the bids (buyers)
-//   trades   : every trade that happens is added to this list
-// ---------------------------------------------------------------------------
 template <class BookSide>
 void OrderBook::match(Order& incoming, BookSide& opposite, std::vector<Trade>& trades) {
-    // Keep going while the incoming order still has quantity left
-    // AND there are still orders on the other side.
     while (incoming.quantity > 0 && !opposite.empty()) {
-
-        // The first entry of the map is always the BEST price on that side
-        // (lowest ask or highest bid).
         auto best_level_it = opposite.begin();
         const Price level_price = best_level_it->first;
-        Level& level = best_level_it->second;   // the queue of orders at that price
+        Level& level = best_level_it->second;
 
-        // If even the best price is not acceptable, no other price will be: stop.
         if (!crosses(incoming, level_price)) break;
 
-        // Trade with the orders at this price, oldest first (time priority).
         while (incoming.quantity > 0 && !level.empty()) {
-            Order& resting = level.front();   // the oldest order waiting at this price
-
-            // Trade as much as both sides allow.
+            Order& resting = level.front();
             const Quantity traded = std::min(incoming.quantity, resting.quantity);
 
-            // Record the trade. The price is the RESTING order's price.
             trades.push_back(Trade{incoming.id, resting.id, level_price, traded});
 
             incoming.quantity -= traded;
             resting.quantity  -= traded;
 
-            // If the resting order is completely filled, remove it everywhere.
             if (resting.quantity == 0) {
-                index_.erase(resting.id);   // so cancel() / contains() no longer see it
-                level.pop_front();          // take it out of the queue
+                index_.erase(resting.id);
+                level.pop_front();
             }
         }
 
-        // If nobody is left at this price, remove the empty price level.
         if (level.empty()) {
             opposite.erase(best_level_it);
         }
@@ -98,12 +76,12 @@ std::vector<Trade> OrderBook::add_market(OrderId id, Side side, Quantity quantit
     if (side == Side::Buy) match(incoming, asks_, trades);
     else                   match(incoming, bids_, trades);
 
-    return trades;   // unfilled remainder is dropped: market orders never rest
+    return trades;
 }
 
 void OrderBook::rest(const Order& order) {
     auto place = [&](auto& book_side) {
-        Level& level = book_side[order.price];   // creates the level if it is new
+        Level& level = book_side[order.price];
         level.push_back(order);
         index_[order.id] = Locator{order.side, order.price, std::prev(level.end())};
     };
@@ -147,6 +125,20 @@ Quantity OrderBook::volume_at(Side side, Price price) const {
         return total;
     };
     return side == Side::Buy ? sum(bids_) : sum(asks_);
+}
+
+std::vector<DepthLevel> OrderBook::top_levels(Side side, std::size_t max_levels) const {
+    auto collect = [&](const auto& book_side) {
+        std::vector<DepthLevel> rows;
+        for (const auto& [price, level] : book_side) {
+            if (rows.size() == max_levels) break;
+            Quantity total = 0;
+            for (const Order& order : level) total += order.quantity;
+            rows.push_back(DepthLevel{price, total});
+        }
+        return rows;
+    };
+    return side == Side::Buy ? collect(bids_) : collect(asks_);
 }
 
 std::size_t OrderBook::order_count() const { return index_.size(); }

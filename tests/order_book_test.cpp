@@ -190,3 +190,50 @@ TEST(OrderBook, BookIsNeverCrossedAfterRandomFlow) {
         }
     }
 }
+
+TEST(OrderBook, DepthListsBestPricesFirstWithTotals) {
+    OrderBook book;
+    book.add_limit(1, Side::Buy, 100, 5);
+    book.add_limit(2, Side::Buy, 100, 3);
+    book.add_limit(3, Side::Buy, 99, 4);
+    book.add_limit(4, Side::Buy, 98, 7);
+    book.add_limit(5, Side::Sell, 102, 6);
+    book.add_limit(6, Side::Sell, 101, 2);
+    book.add_limit(7, Side::Sell, 101, 1);
+
+    auto bids = book.top_levels(Side::Buy, 2);
+    ASSERT_EQ(bids.size(), 2u);
+    EXPECT_EQ(bids[0].price, 100);
+    EXPECT_EQ(bids[0].quantity, 8u);
+    EXPECT_EQ(bids[1].price, 99);
+    EXPECT_EQ(bids[1].quantity, 4u);
+
+    auto asks = book.top_levels(Side::Sell, 10);
+    ASSERT_EQ(asks.size(), 2u);
+    EXPECT_EQ(asks[0].price, 101);
+    EXPECT_EQ(asks[0].quantity, 3u);
+    EXPECT_EQ(asks[1].price, 102);
+    EXPECT_EQ(asks[1].quantity, 6u);
+}
+
+TEST(OrderBook, DepthOfEmptyBookOrZeroLevelsIsEmpty) {
+    OrderBook book;
+    EXPECT_TRUE(book.top_levels(Side::Buy, 5).empty());
+    book.add_limit(1, Side::Buy, 100, 5);
+    EXPECT_TRUE(book.top_levels(Side::Buy, 0).empty());
+}
+
+TEST(OrderBook, DepthReflectsPartialFillsAndCancels) {
+    OrderBook book;
+    book.add_limit(1, Side::Sell, 100, 10);
+    book.add_limit(2, Side::Sell, 100, 5);
+    book.add_limit(3, Side::Buy, 100, 12);
+
+    auto asks = book.top_levels(Side::Sell, 5);
+    ASSERT_EQ(asks.size(), 1u);
+    EXPECT_EQ(asks[0].price, 100);
+    EXPECT_EQ(asks[0].quantity, 3u);
+
+    book.cancel(2);
+    EXPECT_TRUE(book.top_levels(Side::Sell, 5).empty());
+}

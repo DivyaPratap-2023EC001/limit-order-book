@@ -17,6 +17,12 @@ struct Order {
     Quantity quantity;   // remaining (unfilled) quantity
 };
 
+// One row of the order book display: a price and the TOTAL quantity waiting at it.
+struct DepthLevel {
+    Price    price;
+    Quantity quantity;
+};
+
 struct Trade {
     OrderId  taker_id;   // the incoming (aggressing) order
     OrderId  maker_id;   // the resting order it hit
