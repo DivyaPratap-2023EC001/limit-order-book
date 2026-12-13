@@ -24,3 +24,7 @@ Measured on **13th Gen Intel Core i5-13450HX**, **GCC 15.2.0**, **Ubuntu (WSL2)*
 2. Start server: wsl ~/build/limit-order-book-release/lob_server --port 8080 --wal /tmp/lob_exchange.wal
 3. Run bots: python3 bots/load_gen.py --mode demo --rate 20
 4. Run dashboard: cd dashboard && npm install && npm run dev
+
+## Live Dashboard Preview
+
+![LOB Exchange Trading Dashboard](docs/images/dashboard.png)

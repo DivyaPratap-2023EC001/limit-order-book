@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useRef, useState } from "react";
 import type { BookSnapshot, EngineMetrics, OpenOrder, TradeEvent } from "./types";
 
 const DEFAULT_API_BASE =
@@ -29,17 +29,28 @@ export function useMarketFeed(apiBase: string = DEFAULT_API_BASE) {
   const reconnectTimer = useRef<number | null>(null);
   const unmounted = useRef(false);
 
+  const mergeTrades = useCallback((incoming: TradeEvent[]) => {
+    if (!Array.isArray(incoming) || incoming.length === 0) return;
+    setTrades((prev) => {
+      const bySeq = new Map<number, TradeEvent>();
+      for (const item of prev) bySeq.set(item.seq, item);
+      for (const item of incoming) bySeq.set(item.seq, item);
+      return Array.from(bySeq.values())
+        .sort((a, b) => b.seq - a.seq)
+        .slice(0, 2000);
+    });
+  }, []);
+
   const refreshRest = useCallback(async () => {
     try {
       const [bookRes, ordersRes, tradesRes, metricsRes] = await Promise.all([
         fetch(`${apiBase}/book?depth=12`),
         fetch(`${apiBase}/orders?limit=50`),
-        fetch(`${apiBase}/trades?limit=60`),
+        fetch(`${apiBase}/trades?limit=500`),
         fetch(`${apiBase}/metrics`),
       ]);
       if (bookRes.ok) {
-        const b = (await bookRes.json()) as BookSnapshot;
-        setBook(b);
+        setBook((await bookRes.json()) as BookSnapshot);
       }
       if (ordersRes.ok) {
         const o = (await ordersRes.json()) as { orders: OpenOrder[] };
@@ -47,16 +58,15 @@ export function useMarketFeed(apiBase: string = DEFAULT_API_BASE) {
       }
       if (tradesRes.ok) {
         const t = (await tradesRes.json()) as { trades: TradeEvent[] };
-        setTrades(t.trades ?? []);
+        mergeTrades(t.trades ?? []);
       }
       if (metricsRes.ok) {
-        const m = (await metricsRes.json()) as EngineMetrics;
-        setMetrics(m);
+        setMetrics((await metricsRes.json()) as EngineMetrics);
       }
     } catch {
-      // Server temporarily unreachable during startup or restart
+      // Server temporarily unreachable
     }
-  }, [apiBase]);
+  }, [apiBase, mergeTrades]);
 
   useEffect(() => {
     unmounted.current = false;
@@ -92,16 +102,10 @@ export function useMarketFeed(apiBase: string = DEFAULT_API_BASE) {
               asks: msg.asks ?? [],
             });
           } else if (msg.type === "trades" && Array.isArray(msg.trades)) {
-            const incoming = msg.trades;
-            setTrades((prev) => {
-              const seen = new Set(prev.map((x) => x.seq));
-              const fresh = incoming.filter((x) => !seen.has(x.seq));
-              if (fresh.length === 0) return prev;
-              return [...fresh.slice().reverse(), ...prev].slice(0, 120);
-            });
+            mergeTrades(msg.trades);
           }
         } catch {
-          // Ignore malformed WS frame
+          // Ignore malformed frame
         }
       };
 
@@ -126,7 +130,7 @@ export function useMarketFeed(apiBase: string = DEFAULT_API_BASE) {
         window.clearTimeout(reconnectTimer.current);
       }
     };
-  }, [apiBase, refreshRest]);
+  }, [apiBase, mergeTrades, refreshRest]);
 
   return { apiBase, book, trades, openOrders, metrics, wsConnected, refreshRest };
 }

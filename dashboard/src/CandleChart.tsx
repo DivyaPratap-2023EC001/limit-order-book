@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+﻿import { useEffect, useRef } from "react";
 import {
   ColorType,
   createChart,
@@ -11,18 +11,18 @@ import type { TradeEvent } from "./types";
 
 interface CandleChartProps {
   trades: TradeEvent[];
-  bucketSeconds?: number;
+  tradesPerCandle?: number;
 }
 
-function buildCandles(trades: TradeEvent[], bucketSec: number): CandlestickData<UTCTimestamp>[] {
+function buildCandles(trades: TradeEvent[], tradesPerCandle: number): CandlestickData<UTCTimestamp>[] {
   if (trades.length === 0) return [];
-  // trades arrive newest-first; sort ascending by seq/time for OHLC aggregation
   const ordered = [...trades].sort((a, b) => a.seq - b.seq);
   const buckets = new Map<number, CandlestickData<UTCTimestamp>>();
+  const baseEpoch = 1700000000;
 
   for (const t of ordered) {
-    const sec = Math.floor((t.ts_ms || Date.now()) / 1000);
-    const bucketTime = (Math.floor(sec / bucketSec) * bucketSec) as UTCTimestamp;
+    const bucketIdx = Math.floor(t.seq / tradesPerCandle);
+    const bucketTime = (baseEpoch + bucketIdx * 2) as UTCTimestamp;
     const px = Number(t.price);
     const existing = buckets.get(bucketTime);
     if (!existing) {
@@ -43,7 +43,7 @@ function buildCandles(trades: TradeEvent[], bucketSec: number): CandlestickData<
   return Array.from(buckets.values()).sort((a, b) => Number(a.time) - Number(b.time));
 }
 
-export function CandleChart({ trades, bucketSeconds = 2 }: CandleChartProps) {
+export function CandleChart({ trades, tradesPerCandle = 15 }: CandleChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -70,6 +70,8 @@ export function CandleChart({ trades, bucketSeconds = 2 }: CandleChartProps) {
         borderColor: "#334155",
         timeVisible: true,
         secondsVisible: true,
+        fixLeftEdge: true,
+        fixRightEdge: true,
       },
     });
 
@@ -87,6 +89,7 @@ export function CandleChart({ trades, bucketSeconds = 2 }: CandleChartProps) {
     const ro = new ResizeObserver(() => {
       if (containerRef.current && chartRef.current) {
         chartRef.current.applyOptions({ width: containerRef.current.clientWidth });
+        chartRef.current.timeScale().fitContent();
       }
     });
     ro.observe(el);
@@ -101,12 +104,12 @@ export function CandleChart({ trades, bucketSeconds = 2 }: CandleChartProps) {
 
   useEffect(() => {
     if (!seriesRef.current) return;
-    const candles = buildCandles(trades, bucketSeconds);
+    const candles = buildCandles(trades, tradesPerCandle);
     seriesRef.current.setData(candles);
     if (candles.length > 0 && chartRef.current) {
-      chartRef.current.timeScale().scrollToRealTime();
+      chartRef.current.timeScale().fitContent();
     }
-  }, [trades, bucketSeconds]);
+  }, [trades, tradesPerCandle]);
 
   return <div ref={containerRef} className="chart-box" />;
 }
