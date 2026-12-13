@@ -1,0 +1,27 @@
+services:
+  lob-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: cpp-builder
+    command: ["/build/lob_server", "--port", "8080", "--wal", "/tmp/lob_exchange.wal", "--threads", "4"]
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  lob-dashboard:
+    image: node:22-alpine
+    working_dir: /app/dashboard
+    command: ["sh", "-c", "npm ci && npm run preview -- --host 0.0.0.0 --port 5173"]
+    volumes:
+      - ./dashboard:/app/dashboard
+    environment:
+      - VITE_API_URL=http://127.0.0.1:8080
+    ports:
+      - "5173:5173"
+    depends_on:
+      - lob-server

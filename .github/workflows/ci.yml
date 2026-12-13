@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  cpp-tests-and-sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build
+
+      - name: Build and test (Release)
+        run: |
+          cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-release --target order_book_tests lob_server
+          ctest --test-dir build-release --output-on-failure
+
+      - name: Build and test (ASan + UBSan)
+        run: |
+          cmake -S . -B build-asan -G Ninja -DLOB_SANITIZE=ON -DLOB_BUILD_BENCHMARKS=OFF -DLOB_BUILD_SERVER=OFF
+          cmake --build build-asan --target order_book_tests
+          ctest --test-dir build-asan --output-on-failure
+
+      - name: Build and test (ThreadSanitizer)
+        run: |
+          cmake -S . -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DLOB_TSAN=ON -DLOB_BUILD_BENCHMARKS=OFF -DLOB_BUILD_SERVER=OFF
+          cmake --build build-tsan --target order_book_tests
+          ctest --test-dir build-tsan --output-on-failure
+
+  frontend-typecheck-and-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci
+      - run: npm run build

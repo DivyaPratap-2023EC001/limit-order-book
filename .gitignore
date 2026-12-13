@@ -1,3 +1,5 @@
 build/
 build-asan/
 .cache/
+dashboard/node_modules/
+dashboard/dist/
