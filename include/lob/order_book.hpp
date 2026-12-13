@@ -34,15 +34,16 @@ public:
 
     std::size_t order_count() const;                    // resting orders only
     bool contains(OrderId id) const;
+    Sequence last_trade_seq() const;                    // 0 before any trade occurs
 
 private:
     // FIFO queue of orders at one price. std::list iterators stay valid when other
-    // elements are inserted or erased, which is what makes cancel O(1).
+    // elements are inserted or erased.
     using Level = std::list<Order>;
 
     struct Locator {
-        Side           side;
-        Price          price;
+        Side            side;
+        Price           price;
         Level::iterator where;
     };
 
@@ -53,7 +54,8 @@ private:
     // Both maps are ordered so begin() is the BEST price: highest bid, lowest ask.
     std::map<Price, Level, std::greater<Price>> bids_;
     std::map<Price, Level, std::less<Price>>    asks_;
-    std::unordered_map<OrderId, Locator>        index_;   // O(1) lookup for cancel
+    std::unordered_map<OrderId, Locator>        index_;
+    Sequence                                    next_trade_seq_{0};
 };
 
 }  // namespace lob

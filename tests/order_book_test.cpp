@@ -237,3 +237,53 @@ TEST(OrderBook, DepthReflectsPartialFillsAndCancels) {
     book.cancel(2);
     EXPECT_TRUE(book.top_levels(Side::Sell, 5).empty());
 }
+
+TEST(OrderBook, TradesReceiveStrictlyIncreasingSequenceNumbers) {
+    OrderBook book;
+    EXPECT_EQ(book.last_trade_seq(), 0u);
+
+    book.add_limit(1, Side::Sell, 100, 5);
+    book.add_limit(2, Side::Sell, 100, 5);
+    book.add_limit(3, Side::Sell, 101, 5);
+
+    auto t1 = book.add_limit(4, Side::Buy, 101, 12);
+    ASSERT_EQ(t1.size(), 3u);
+    EXPECT_EQ(t1[0].seq, 1u);
+    EXPECT_EQ(t1[1].seq, 2u);
+    EXPECT_EQ(t1[2].seq, 3u);
+    EXPECT_EQ(book.last_trade_seq(), 3u);
+
+    auto t2 = book.add_market(5, Side::Buy, 3);
+    ASSERT_EQ(t2.size(), 1u);
+    EXPECT_EQ(t2[0].seq, 4u);
+    EXPECT_EQ(book.last_trade_seq(), 4u);
+}
+
+TEST(OrderBook, NonMatchingOrdersAndCancelsDoNotAdvanceTradeSequence) {
+    OrderBook book;
+    book.add_limit(1, Side::Buy, 99, 10);
+    book.add_limit(2, Side::Sell, 101, 10);
+    book.cancel(1);
+    book.add_market(3, Side::Sell, 5);  // empty bid side -> no trade
+    EXPECT_EQ(book.last_trade_seq(), 0u);
+
+    auto trades = book.add_limit(4, Side::Buy, 101, 5);
+    ASSERT_EQ(trades.size(), 1u);
+    EXPECT_EQ(trades[0].seq, 1u);
+}
+
+TEST(OrderBook, EachOrderBookHasIndependentSequenceCounter) {
+    OrderBook book_a;
+    OrderBook book_b;
+
+    book_a.add_limit(1, Side::Sell, 100, 5);
+    auto ta = book_a.add_limit(2, Side::Buy, 100, 5);
+
+    book_b.add_limit(1, Side::Sell, 200, 5);
+    auto tb = book_b.add_limit(2, Side::Buy, 200, 5);
+
+    ASSERT_EQ(ta.size(), 1u);
+    ASSERT_EQ(tb.size(), 1u);
+    EXPECT_EQ(ta[0].seq, 1u);
+    EXPECT_EQ(tb[0].seq, 1u);
+}

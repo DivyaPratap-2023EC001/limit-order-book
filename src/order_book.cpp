@@ -32,7 +32,13 @@ void OrderBook::match(Order& incoming, BookSide& opposite, std::vector<Trade>& t
             Order& resting = level.front();
             const Quantity traded = std::min(incoming.quantity, resting.quantity);
 
-            trades.push_back(Trade{incoming.id, resting.id, level_price, traded});
+            trades.push_back(Trade{
+                incoming.id,
+                resting.id,
+                level_price,
+                traded,
+                ++next_trade_seq_,
+            });
 
             incoming.quantity -= traded;
             resting.quantity  -= traded;
@@ -144,5 +150,7 @@ std::vector<DepthLevel> OrderBook::top_levels(Side side, std::size_t max_levels)
 std::size_t OrderBook::order_count() const { return index_.size(); }
 
 bool OrderBook::contains(OrderId id) const { return index_.count(id) > 0; }
+
+Sequence OrderBook::last_trade_seq() const { return next_trade_seq_; }
 
 }  // namespace lob

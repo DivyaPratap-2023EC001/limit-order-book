@@ -7,6 +7,7 @@ namespace lob {
 using OrderId  = std::uint64_t;
 using Price    = std::int64_t;   // integer ticks, NEVER floating point
 using Quantity = std::uint64_t;
+using Sequence = std::uint64_t;
 
 enum class Side : std::uint8_t { Buy, Sell };
 
@@ -28,6 +29,7 @@ struct Trade {
     OrderId  maker_id;   // the resting order it hit
     Price    price;      // always the RESTING order's price
     Quantity quantity;
+    Sequence seq{0};     // strictly increasing, 1-based per OrderBook
 };
 
 }  // namespace lob
