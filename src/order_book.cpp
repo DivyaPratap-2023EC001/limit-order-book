@@ -55,44 +55,59 @@ void OrderBook::match(Order& incoming, BookSide& opposite, std::vector<Trade>& t
     }
 }
 
-std::vector<Trade> OrderBook::add_limit(OrderId id, Side side, Price price, Quantity quantity) {
-    if (quantity == 0) throw std::invalid_argument("quantity must be > 0");
-    if (price <= 0)    throw std::invalid_argument("price must be > 0");
+void OrderBook::add_limit(OrderId id, Side side, Price price, Quantity quantity,
+                          std::vector<Trade>& out_trades) {
+    if (quantity == 0)   throw std::invalid_argument("quantity must be > 0");
+    if (price <= 0)      throw std::invalid_argument("price must be > 0");
     if (index_.count(id)) throw std::invalid_argument("duplicate order id");
 
-    std::vector<Trade> trades;
+    out_trades.clear();
     Order incoming{id, side, price, quantity};
 
-    if (side == Side::Buy) match(incoming, asks_, trades);
-    else                   match(incoming, bids_, trades);
+    if (side == Side::Buy) match(incoming, asks_, out_trades);
+    else                   match(incoming, bids_, out_trades);
 
     if (incoming.quantity > 0) rest(incoming);
+}
+
+std::vector<Trade> OrderBook::add_limit(OrderId id, Side side, Price price, Quantity quantity) {
+    std::vector<Trade> trades;
+    add_limit(id, side, price, quantity, trades);
     return trades;
 }
 
-std::vector<Trade> OrderBook::add_market(OrderId id, Side side, Quantity quantity) {
-    if (quantity == 0) throw std::invalid_argument("quantity must be > 0");
+void OrderBook::add_market(OrderId id, Side side, Quantity quantity,
+                           std::vector<Trade>& out_trades) {
+    if (quantity == 0)    throw std::invalid_argument("quantity must be > 0");
     if (index_.count(id)) throw std::invalid_argument("duplicate order id");
 
-    std::vector<Trade> trades;
+    out_trades.clear();
     Order incoming{id, side,
                    side == Side::Buy ? kMarketBuyPrice : kMarketSellPrice,
                    quantity};
 
-    if (side == Side::Buy) match(incoming, asks_, trades);
-    else                   match(incoming, bids_, trades);
+    if (side == Side::Buy) match(incoming, asks_, out_trades);
+    else                   match(incoming, bids_, out_trades);
+}
 
+std::vector<Trade> OrderBook::add_market(OrderId id, Side side, Quantity quantity) {
+    std::vector<Trade> trades;
+    add_market(id, side, quantity, trades);
     return trades;
 }
 
 void OrderBook::rest(const Order& order) {
-    auto place = [&](auto& book_side) {
-        Level& level = book_side[order.price];
-        level.push_back(order);
-        index_[order.id] = Locator{order.side, order.price, std::prev(level.end())};
-    };
-    if (order.side == Side::Buy) place(bids_);
-    else                         place(asks_);
+    if (order.side == Side::Buy) {
+        auto [level_it, inserted] = bids_.try_emplace(order.price);
+        (void)inserted;
+        level_it->second.push_back(order);
+        index_.try_emplace(order.id, Locator::BuyTag{}, level_it, std::prev(level_it->second.end()));
+    } else {
+        auto [level_it, inserted] = asks_.try_emplace(order.price);
+        (void)inserted;
+        level_it->second.push_back(order);
+        index_.try_emplace(order.id, Locator::SellTag{}, level_it, std::prev(level_it->second.end()));
+    }
 }
 
 bool OrderBook::cancel(OrderId id) {
@@ -100,15 +115,19 @@ bool OrderBook::cancel(OrderId id) {
     if (found == index_.end()) return false;
 
     const Locator loc = found->second;
-    auto erase_from = [&](auto& book_side) {
-        auto level = book_side.find(loc.price);
-        level->second.erase(loc.where);
-        if (level->second.empty()) book_side.erase(level);
-    };
-    if (loc.side == Side::Buy) erase_from(bids_);
-    else                       erase_from(asks_);
-
     index_.erase(found);
+
+    if (loc.side == Side::Buy) {
+        loc.bid_it->second.erase(loc.where);
+        if (loc.bid_it->second.empty()) {
+            bids_.erase(loc.bid_it);
+        }
+    } else {
+        loc.ask_it->second.erase(loc.where);
+        if (loc.ask_it->second.empty()) {
+            asks_.erase(loc.ask_it);
+        }
+    }
     return true;
 }
 

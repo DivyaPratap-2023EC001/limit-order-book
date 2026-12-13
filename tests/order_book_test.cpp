@@ -287,3 +287,21 @@ TEST(OrderBook, EachOrderBookHasIndependentSequenceCounter) {
     EXPECT_EQ(ta[0].seq, 1u);
     EXPECT_EQ(tb[0].seq, 1u);
 }
+
+TEST(OrderBook, ReusableTradeBufferClearsPreviousTrades) {
+    OrderBook book;
+    std::vector<Trade> buf;
+    buf.reserve(8);
+
+    book.add_limit(1, Side::Sell, 100, 10, buf);
+    EXPECT_TRUE(buf.empty());
+
+    book.add_limit(2, Side::Buy, 100, 4, buf);
+    ASSERT_EQ(buf.size(), 1u);
+    EXPECT_EQ(buf[0].quantity, 4u);
+
+    book.add_market(3, Side::Buy, 6, buf);
+    ASSERT_EQ(buf.size(), 1u);  // previous trade cleared, not appended
+    EXPECT_EQ(buf[0].quantity, 6u);
+    EXPECT_EQ(book.order_count(), 0u);
+}

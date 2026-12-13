@@ -212,3 +212,55 @@ static void BM_MixedLatencyPercentiles(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(kOps));
 }
 BENCHMARK(BM_MixedLatencyPercentiles)->Iterations(1);
+
+static void BM_AddLimitWithMatch_ReuseBuf(benchmark::State& state) {
+    std::unique_ptr<OrderBook> book;
+    std::vector<Trade> trades;
+    trades.reserve(16);
+
+    for (auto _ : state) {
+        state.PauseTiming();
+        book = std::make_unique<OrderBook>();
+        OrderId id = 1;
+        for (int i = 0; i < kBatch; ++i) {
+            book->add_limit(id++, Side::Sell, 10000 + (i % 50), 10, trades);
+        }
+        state.ResumeTiming();
+
+        for (int i = 0; i < kBatch; ++i) {
+            book->add_limit(id++, Side::Buy, 10100, 10, trades);
+            benchmark::DoNotOptimize(trades.data());
+        }
+    }
+    state.SetItemsProcessed(state.iterations() * kBatch);
+}
+BENCHMARK(BM_AddLimitWithMatch_ReuseBuf);
+
+static void BM_MixedRealisticFlow_ReuseBuf(benchmark::State& state) {
+    constexpr std::size_t kOps = 20000;
+    const auto ops = build_mixed_workload(kOps, 1337);
+    std::unique_ptr<OrderBook> book;
+    std::vector<Trade> trades;
+    trades.reserve(64);
+
+    for (auto _ : state) {
+        state.PauseTiming();
+        book = std::make_unique<OrderBook>();
+        state.ResumeTiming();
+
+        for (const auto& op : ops) {
+            if (op.kind == WorkloadOp::Kind::Limit) {
+                book->add_limit(op.id, op.side, op.price, op.qty, trades);
+                benchmark::DoNotOptimize(trades.data());
+            } else if (op.kind == WorkloadOp::Kind::Market) {
+                book->add_market(op.id, op.side, op.qty, trades);
+                benchmark::DoNotOptimize(trades.data());
+            } else {
+                bool ok = book->cancel(op.id);
+                benchmark::DoNotOptimize(ok);
+            }
+        }
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(kOps));
+}
+BENCHMARK(BM_MixedRealisticFlow_ReuseBuf);

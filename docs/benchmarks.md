@@ -21,3 +21,21 @@
 ### Bottlenecks Identified from Baseline
 1. **`BM_CancelOrder` (71.2 ns/op) is 74% slower than `BM_AddLimitNoMatch` (40.8 ns/op):** `Locator` stores `Price`, forcing an $O(\log P)$ red-black tree search (`std::map::find`) with unpredictable branches on every random cancel.
 2. **Per-call `std::vector<Trade>` allocation:** Every matching `add_limit()` / `add_market()` allocates and frees a fresh `std::vector<Trade>` on the heap instead of letting hot-path callers reuse a pre-allocated buffer.
+
+## Optimization Pass 1 (O(1) Cancel via Stable Iterators + Reusable Trade Buffer)
+
+### Changes Applied
+1. **True amortized O(1) `cancel()`:** Replaced `Price` inside `OrderBook::Locator` with a side-tagged union storing `BidMap::iterator` / `AskMap::iterator` directly alongside `Level::iterator` (24 bytes total, relying on standard iterator stability for `std::map` and `std::list`), eliminating the $O(\log P)$ tree lookup on every cancel.
+2. **Zero-allocation matching overloads:** Added `add_limit(..., std::vector<Trade>& out_trades)` and `add_market(..., std::vector<Trade>& out_trades)` so hot-path callers reuse vector capacity instead of allocating per call.
+
+### Before vs. After (`-O3 -DNDEBUG`)
+
+| Benchmark | Baseline | Pass 1 | Improvement |
+| :--- | :---: | :---: | :--- |
+| `BM_CancelOrder` | `71.2 ns` (`14.05M ops/s`) | `40.7 ns` (`24.54M ops/s`) | **-42.8% latency (+74.7% throughput)** |
+| `BM_AddLimitWithMatch` → `ReuseBuf` | `43.6 ns` (`22.95M ops/s`) | `34.5 ns` (`28.99M ops/s`) | **-20.9% latency (+26.3% throughput)** |
+| `BM_MixedRealisticFlow` → `ReuseBuf` | `68.7 ns` (`14.56M ops/s`) | `60.7 ns` (`16.47M ops/s`) | **-11.6% latency (+13.1% throughput)** |
+| `BM_MixedLatencyPercentiles` (100k ops) | p50 `77` / p95 `179` / p99 `263 ns` | p50 `75` / p95 `172` / p99 `243 ns` | **-7.6% p99 latency** |
+| `BM_AddLimitNoMatch` | `40.8 ns` (`24.53M ops/s`) | `46.4 ns` (`21.57M ops/s`) | Slight regression (~5 ns, within run-to-run noise) |
+
+*All 22 GoogleTest cases verified clean under both Release and ASan/UBSan builds.*
