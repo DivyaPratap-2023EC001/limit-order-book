@@ -16,7 +16,8 @@ if(LOB_SANITIZE AND NOT MSVC)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
-add_library(lob src/order_book.cpp)
+add_library(lob src/order_book.cpp
+    src/event_log.cpp)
 target_include_directories(lob PUBLIC include)
 target_compile_options(lob PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -26,7 +27,8 @@ FetchContent_Declare(googletest
 FetchContent_MakeAvailable(googletest)
 
 enable_testing()
-add_executable(order_book_tests tests/order_book_test.cpp)
+add_executable(order_book_tests tests/order_book_test.cpp
+    tests/event_log_test.cpp)
 target_link_libraries(order_book_tests PRIVATE lob gtest_main)
 target_compile_options(order_book_tests PRIVATE -Wall -Wextra)
 include(GoogleTest)
