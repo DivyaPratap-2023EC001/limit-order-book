@@ -1,0 +1,33 @@
+cmake_minimum_required(VERSION 3.16)
+project(limit_order_book LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
+endif()
+
+option(LOB_SANITIZE "Build with AddressSanitizer + UBSan" OFF)
+if(LOB_SANITIZE AND NOT MSVC)
+  add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
+add_library(lob src/order_book.cpp)
+target_include_directories(lob PUBLIC include)
+target_compile_options(lob PRIVATE -Wall -Wextra -Wpedantic)
+
+include(FetchContent)
+FetchContent_Declare(googletest
+  URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.tar.gz)
+FetchContent_MakeAvailable(googletest)
+
+enable_testing()
+add_executable(order_book_tests tests/order_book_test.cpp)
+target_link_libraries(order_book_tests PRIVATE lob gtest_main)
+target_compile_options(order_book_tests PRIVATE -Wall -Wextra)
+include(GoogleTest)
+gtest_discover_tests(order_book_tests)

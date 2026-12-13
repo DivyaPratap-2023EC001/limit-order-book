@@ -1,0 +1,192 @@
+#include <gtest/gtest.h>
+
+#include <random>
+#include <stdexcept>
+
+#include "lob/order_book.hpp"
+
+using namespace lob;
+
+TEST(OrderBook, RestsWhenNothingCrosses) {
+    OrderBook book;
+    EXPECT_TRUE(book.add_limit(1, Side::Buy, 100, 10).empty());
+    EXPECT_TRUE(book.add_limit(2, Side::Sell, 105, 5).empty());
+    EXPECT_EQ(book.best_bid(), 100);
+    EXPECT_EQ(book.best_ask(), 105);
+    EXPECT_EQ(book.order_count(), 2u);
+}
+
+TEST(OrderBook, ExactMatchRemovesRestingOrder) {
+    OrderBook book;
+    book.add_limit(1, Side::Sell, 100, 10);
+    auto trades = book.add_limit(2, Side::Buy, 100, 10);
+    ASSERT_EQ(trades.size(), 1u);
+    EXPECT_EQ(trades[0].taker_id, 2u);
+    EXPECT_EQ(trades[0].maker_id, 1u);
+    EXPECT_EQ(trades[0].price, 100);
+    EXPECT_EQ(trades[0].quantity, 10u);
+    EXPECT_EQ(book.order_count(), 0u);
+    EXPECT_FALSE(book.best_ask().has_value());
+    EXPECT_FALSE(book.best_bid().has_value());
+}
+
+TEST(OrderBook, PartialFillLeavesRestingRemainder) {
+    OrderBook book;
+    book.add_limit(1, Side::Sell, 100, 10);
+    auto trades = book.add_limit(2, Side::Buy, 100, 4);
+    ASSERT_EQ(trades.size(), 1u);
+    EXPECT_EQ(trades[0].quantity, 4u);
+    EXPECT_EQ(book.volume_at(Side::Sell, 100), 6u);
+    EXPECT_TRUE(book.contains(1));
+    EXPECT_FALSE(book.contains(2));
+}
+
+TEST(OrderBook, UnfilledRemainderOfIncomingOrderRests) {
+    OrderBook book;
+    book.add_limit(1, Side::Sell, 100, 4);
+    auto trades = book.add_limit(2, Side::Buy, 100, 10);
+    ASSERT_EQ(trades.size(), 1u);
+    EXPECT_EQ(trades[0].quantity, 4u);
+    EXPECT_FALSE(book.best_ask().has_value());
+    EXPECT_EQ(book.best_bid(), 100);
+    EXPECT_EQ(book.volume_at(Side::Buy, 100), 6u);
+    EXPECT_TRUE(book.contains(2));
+}
+
+TEST(OrderBook, TimePriorityWithinALevel) {
+    OrderBook book;
+    book.add_limit(1, Side::Sell, 100, 5);
+    book.add_limit(2, Side::Sell, 100, 5);
+    auto trades = book.add_limit(3, Side::Buy, 100, 7);
+    ASSERT_EQ(trades.size(), 2u);
+    EXPECT_EQ(trades[0].maker_id, 1u);
+    EXPECT_EQ(trades[0].quantity, 5u);
+    EXPECT_EQ(trades[1].maker_id, 2u);
+    EXPECT_EQ(trades[1].quantity, 2u);
+    EXPECT_FALSE(book.contains(1));
+    EXPECT_TRUE(book.contains(2));
+    EXPECT_EQ(book.volume_at(Side::Sell, 100), 3u);
+}
+
+TEST(OrderBook, BestPriceFirstAndExecutesAtRestingPrices) {
+    OrderBook book;
+    book.add_limit(1, Side::Sell, 102, 5);
+    book.add_limit(2, Side::Sell, 101, 5);
+    auto trades = book.add_limit(3, Side::Buy, 105, 8);
+    ASSERT_EQ(trades.size(), 2u);
+    EXPECT_EQ(trades[0].maker_id, 2u);
+    EXPECT_EQ(trades[0].price, 101);
+    EXPECT_EQ(trades[0].quantity, 5u);
+    EXPECT_EQ(trades[1].maker_id, 1u);
+    EXPECT_EQ(trades[1].price, 102);
+    EXPECT_EQ(trades[1].quantity, 3u);
+    EXPECT_EQ(book.best_ask(), 102);
+    EXPECT_EQ(book.volume_at(Side::Sell, 102), 2u);
+    EXPECT_FALSE(book.best_bid().has_value());
+}
+
+TEST(OrderBook, LimitOrderDoesNotTradeBeyondItsLimit) {
+    OrderBook book;
+    book.add_limit(1, Side::Sell, 101, 5);
+    book.add_limit(2, Side::Sell, 103, 5);
+    auto trades = book.add_limit(3, Side::Buy, 102, 10);
+    ASSERT_EQ(trades.size(), 1u);
+    EXPECT_EQ(trades[0].maker_id, 1u);
+    EXPECT_EQ(trades[0].price, 101);
+    EXPECT_EQ(book.best_bid(), 102);
+    EXPECT_EQ(book.volume_at(Side::Buy, 102), 5u);
+    EXPECT_EQ(book.best_ask(), 103);
+}
+
+TEST(OrderBook, SellSideIsSymmetric) {
+    OrderBook book;
+    book.add_limit(1, Side::Buy, 100, 5);
+    book.add_limit(2, Side::Buy, 99, 5);
+    auto trades = book.add_limit(3, Side::Sell, 99, 8);
+    ASSERT_EQ(trades.size(), 2u);
+    EXPECT_EQ(trades[0].maker_id, 1u);
+    EXPECT_EQ(trades[0].price, 100);
+    EXPECT_EQ(trades[0].quantity, 5u);
+    EXPECT_EQ(trades[1].maker_id, 2u);
+    EXPECT_EQ(trades[1].price, 99);
+    EXPECT_EQ(trades[1].quantity, 3u);
+    EXPECT_EQ(book.best_bid(), 99);
+    EXPECT_EQ(book.volume_at(Side::Buy, 99), 2u);
+    EXPECT_FALSE(book.best_ask().has_value());
+}
+
+TEST(OrderBook, MarketOrderSweepsLevelsAndDiscardsRemainder) {
+    OrderBook book;
+    book.add_limit(1, Side::Sell, 100, 3);
+    book.add_limit(2, Side::Sell, 101, 3);
+    auto trades = book.add_market(3, Side::Buy, 10);
+    ASSERT_EQ(trades.size(), 2u);
+    EXPECT_EQ(trades[0].quantity, 3u);
+    EXPECT_EQ(trades[1].quantity, 3u);
+    EXPECT_EQ(book.order_count(), 0u);
+    EXPECT_FALSE(book.contains(3));
+}
+
+TEST(OrderBook, MarketOrderOnEmptyBookDoesNothing) {
+    OrderBook book;
+    EXPECT_TRUE(book.add_market(1, Side::Sell, 5).empty());
+    EXPECT_EQ(book.order_count(), 0u);
+}
+
+TEST(OrderBook, CancelRemovesOrderAndEmptyLevel) {
+    OrderBook book;
+    book.add_limit(1, Side::Buy, 100, 5);
+    EXPECT_TRUE(book.cancel(1));
+    EXPECT_FALSE(book.contains(1));
+    EXPECT_FALSE(book.best_bid().has_value());
+    EXPECT_EQ(book.order_count(), 0u);
+    EXPECT_FALSE(book.cancel(1));    // already gone
+    EXPECT_FALSE(book.cancel(999));  // never existed
+}
+
+TEST(OrderBook, CancelInTheMiddleKeepsQueueOrder) {
+    OrderBook book;
+    book.add_limit(1, Side::Sell, 100, 5);
+    book.add_limit(2, Side::Sell, 100, 5);
+    book.add_limit(3, Side::Sell, 100, 5);
+    EXPECT_TRUE(book.cancel(2));
+    EXPECT_EQ(book.volume_at(Side::Sell, 100), 10u);
+    auto trades = book.add_limit(4, Side::Buy, 100, 10);
+    ASSERT_EQ(trades.size(), 2u);
+    EXPECT_EQ(trades[0].maker_id, 1u);
+    EXPECT_EQ(trades[1].maker_id, 3u);
+}
+
+TEST(OrderBook, CancelAfterPartialFillAndCannotCancelFilledOrder) {
+    OrderBook book;
+    book.add_limit(1, Side::Sell, 100, 10);
+    book.add_limit(2, Side::Buy, 100, 4);
+    EXPECT_TRUE(book.cancel(1));
+    EXPECT_EQ(book.order_count(), 0u);
+
+    book.add_limit(3, Side::Sell, 100, 5);
+    book.add_limit(4, Side::Buy, 100, 5);   // fully fills order 3
+    EXPECT_FALSE(book.cancel(3));
+}
+
+TEST(OrderBook, RejectsInvalidInput) {
+    OrderBook book;
+    EXPECT_THROW(book.add_limit(1, Side::Buy, 100, 0), std::invalid_argument);
+    EXPECT_THROW(book.add_limit(1, Side::Buy, 0, 5), std::invalid_argument);
+    book.add_limit(1, Side::Buy, 100, 5);
+    EXPECT_THROW(book.add_limit(1, Side::Sell, 200, 5), std::invalid_argument);
+}
+
+TEST(OrderBook, BookIsNeverCrossedAfterRandomFlow) {
+    std::mt19937_64 rng(12345);
+    std::uniform_int_distribution<int> side(0, 1), price(90, 110), qty(1, 20);
+    OrderBook book;
+    for (OrderId id = 1; id <= 5000; ++id) {
+        book.add_limit(id, side(rng) ? Side::Buy : Side::Sell, price(rng), qty(rng));
+        auto bid = book.best_bid();
+        auto ask = book.best_ask();
+        if (bid && ask) {
+            ASSERT_LT(*bid, *ask);
+        }
+    }
+}
