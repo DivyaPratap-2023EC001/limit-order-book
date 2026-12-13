@@ -166,6 +166,26 @@ std::vector<DepthLevel> OrderBook::top_levels(Side side, std::size_t max_levels)
     return side == Side::Buy ? collect(bids_) : collect(asks_);
 }
 
+std::vector<Order> OrderBook::open_orders(std::size_t max_orders) const {
+    std::vector<Order> out;
+    out.reserve(std::min(max_orders, index_.size()));
+    for (const auto& [price, level] : bids_) {
+        (void)price;
+        for (const Order& order : level) {
+            if (out.size() >= max_orders) return out;
+            out.push_back(order);
+        }
+    }
+    for (const auto& [price, level] : asks_) {
+        (void)price;
+        for (const Order& order : level) {
+            if (out.size() >= max_orders) return out;
+            out.push_back(order);
+        }
+    }
+    return out;
+}
+
 std::size_t OrderBook::order_count() const { return index_.size(); }
 
 bool OrderBook::contains(OrderId id) const { return index_.count(id) > 0; }

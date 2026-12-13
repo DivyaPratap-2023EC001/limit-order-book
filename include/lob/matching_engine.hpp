@@ -72,6 +72,7 @@ public:
     CancelResult submit_cancel(OrderId id);
     BookSnapshot snapshot(std::size_t max_levels = 10);
     EngineStats  stats();
+    std::vector<Order> open_orders(std::size_t max_orders = 100);
 
     // High-throughput pipelined fire-and-forget enqueue (no promise/future round trip).
     bool enqueue_limit(OrderId id, Side side, Price price, Quantity quantity);
@@ -110,17 +111,23 @@ private:
         std::unique_ptr<std::promise<BookSnapshot>> reply;
     };
 
+    struct OpenOrdersCmd {
+        std::size_t                                      max_orders;
+        std::unique_ptr<std::promise<std::vector<Order>>> reply;
+    };
+
     struct StatsCmd {
         std::unique_ptr<std::promise<EngineStats>> reply;
     };
 
-    using Command = std::variant<AddLimitCmd, AddMarketCmd, CancelCmd, SnapshotCmd, StatsCmd>;
+    using Command = std::variant<AddLimitCmd, AddMarketCmd, CancelCmd, SnapshotCmd, OpenOrdersCmd, StatsCmd>;
 
     void run();
     void handle(AddLimitCmd& cmd);
     void handle(AddMarketCmd& cmd);
     void handle(CancelCmd& cmd);
     void handle(SnapshotCmd& cmd);
+    void handle(OpenOrdersCmd& cmd);
     void handle(StatsCmd& cmd);
 
     MatchingEngineConfig            config_;

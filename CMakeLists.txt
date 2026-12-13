@@ -69,3 +69,35 @@ if(LOB_TSAN)
     target_compile_options(lob PUBLIC -fsanitize=thread -fno-omit-frame-pointer)
     target_link_options(lob PUBLIC -fsanitize=thread)
 endif()
+
+option(LOB_BUILD_SERVER "Build Crow REST + WebSocket server" ON)
+if(LOB_BUILD_SERVER)
+    include(FetchContent)
+
+    FetchContent_Declare(
+        asio
+        URL https://github.com/chriskohlhoff/asio/archive/refs/tags/asio-1-30-2.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_MakeAvailable(asio)
+
+    set(ASIO_INCLUDE_DIR "${asio_SOURCE_DIR}/asio/include" CACHE PATH "" FORCE)
+    set(CROW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(CROW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(CROW_USE_BOOST OFF CACHE BOOL "" FORCE)
+    set(CROW_AMALGAMATE OFF CACHE BOOL "" FORCE)
+    set(CROW_ENABLE_COMPRESSION OFF CACHE BOOL "" FORCE)
+
+    FetchContent_Declare(
+        crow
+        URL https://github.com/CrowCpp/Crow/archive/refs/tags/v1.2.0.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_MakeAvailable(crow)
+
+    add_executable(lob_server src/server_main.cpp)
+    target_link_libraries(lob_server PRIVATE lob Crow::Crow)
+    target_compile_definitions(lob_server PRIVATE ASIO_STANDALONE)
+    target_include_directories(lob_server SYSTEM PRIVATE "${asio_SOURCE_DIR}/asio/include")
+    target_compile_options(lob_server PRIVATE -Wall -Wextra -Wpedantic)
+endif()

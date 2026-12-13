@@ -75,6 +75,15 @@ BookSnapshot MatchingEngine::snapshot(std::size_t max_levels) {
     return fut.get();
 }
 
+std::vector<Order> MatchingEngine::open_orders(std::size_t max_orders) {
+    auto promise = std::make_unique<std::promise<std::vector<Order>>>();
+    auto fut = promise->get_future();
+    if (!queue_.push(OpenOrdersCmd{max_orders, std::move(promise)})) {
+        throw std::runtime_error("MatchingEngine is stopped");
+    }
+    return fut.get();
+}
+
 EngineStats MatchingEngine::stats() {
     auto promise = std::make_unique<std::promise<EngineStats>>();
     auto fut = promise->get_future();
@@ -198,6 +207,13 @@ void MatchingEngine::handle(SnapshotCmd& cmd) {
 
     if (cmd.reply) {
         cmd.reply->set_value(std::move(snap));
+    }
+}
+
+void MatchingEngine::handle(OpenOrdersCmd& cmd) {
+    auto orders = book_.open_orders(cmd.max_orders);
+    if (cmd.reply) {
+        cmd.reply->set_value(std::move(orders));
     }
 }
 

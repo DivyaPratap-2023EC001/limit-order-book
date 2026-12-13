@@ -32,6 +32,7 @@ public:
     Quantity volume_at(Side side, Price price) const;
 
     std::vector<DepthLevel> top_levels(Side side, std::size_t max_levels) const;
+    std::vector<Order> open_orders(std::size_t max_orders = 100) const;
 
     std::size_t order_count() const;
     bool contains(OrderId id) const;

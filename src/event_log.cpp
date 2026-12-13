@@ -280,6 +280,7 @@ ReplayStats replay_event_log(const std::filesystem::path& path,
 
         ++stats.records_replayed;
         stats.last_seq = rec.seq;
+        if (rec.order_id > stats.max_order_id) stats.max_order_id = rec.order_id;
         ++expected_seq;
         offset += kWalRecordSize;
     }

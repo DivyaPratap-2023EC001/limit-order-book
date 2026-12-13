@@ -47,6 +47,7 @@ struct ReplayStats {
     std::size_t records_replayed{0};
     std::size_t trades_replayed{0};
     Sequence    last_seq{0};
+    OrderId     max_order_id{0};
     bool        had_corrupt_tail{false};
     std::size_t truncated_bytes{0};
 };
