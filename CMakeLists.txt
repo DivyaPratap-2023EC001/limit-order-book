@@ -17,7 +17,8 @@ if(LOB_SANITIZE AND NOT MSVC)
 endif()
 
 add_library(lob src/order_book.cpp
-    src/event_log.cpp)
+    src/event_log.cpp
+    src/matching_engine.cpp)
 target_include_directories(lob PUBLIC include)
 target_compile_options(lob PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -28,7 +29,8 @@ FetchContent_MakeAvailable(googletest)
 
 enable_testing()
 add_executable(order_book_tests tests/order_book_test.cpp
-    tests/event_log_test.cpp)
+    tests/event_log_test.cpp
+    tests/engine_test.cpp)
 target_link_libraries(order_book_tests PRIVATE lob gtest_main)
 target_compile_options(order_book_tests PRIVATE -Wall -Wextra)
 include(GoogleTest)
@@ -50,4 +52,20 @@ if(LOB_BUILD_BENCHMARKS)
     add_executable(order_book_bench benchmarks/order_book_bench.cpp)
     target_link_libraries(order_book_bench PRIVATE lob benchmark::benchmark_main)
     target_compile_options(order_book_bench PRIVATE -Wall -Wextra -Wpedantic)
+
+    add_executable(engine_bench benchmarks/engine_bench.cpp)
+    target_link_libraries(engine_bench PRIVATE lob benchmark::benchmark_main)
+    target_compile_options(engine_bench PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+find_package(Threads REQUIRED)
+target_link_libraries(lob PUBLIC Threads::Threads)
+
+option(LOB_TSAN "Enable ThreadSanitizer" OFF)
+if(LOB_TSAN)
+    if(LOB_SANITIZE)
+        message(FATAL_ERROR "LOB_SANITIZE (ASan/UBSan) and LOB_TSAN (TSan) cannot be enabled together")
+    endif()
+    target_compile_options(lob PUBLIC -fsanitize=thread -fno-omit-frame-pointer)
+    target_link_options(lob PUBLIC -fsanitize=thread)
 endif()

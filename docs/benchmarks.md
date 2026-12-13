@@ -39,3 +39,16 @@
 | `BM_AddLimitNoMatch` | `40.8 ns` (`24.53M ops/s`) | `46.4 ns` (`21.57M ops/s`) | Slight regression (~5 ns, within run-to-run noise) |
 
 *All 22 GoogleTest cases verified clean under both Release and ASan/UBSan builds.*
+
+## Phase 4: Single-Writer Matching Engine (BoundedQueue + Dedicated Thread)
+
+Measured with Google Benchmark `->UseRealTime()` in Release mode (`-O3 -DNDEBUG`) on `/tmp` (Linux filesystem for WAL).
+
+| Benchmark | Ops / Iter | Wall Time | Throughput | Latency |
+| :--- | :---: | :---: | :---: | :--- |
+| `BM_Engine1ProducerPipelined_NoWal` | 50,000 | 15.71 ms | **3.18M ops/s** | 314 ns/op |
+| `BM_Engine4ProducersPipelined_NoWal` | 100,000 | 16.87 ms | **5.93M ops/s** | 169 ns/op |
+| `BM_Engine1ProducerPipelined_WalBuffered` | 50,000 | 12.74 ms | **3.92M ops/s** | 255 ns/op |
+| `BM_EngineSyncRoundTripLatency` | 20,000 | 605.7 ms | **33.0k ops/s** | p50 `27.4 µs`, p95 `38.5 µs`, p99 `77.6 µs` |
+
+*Verified clean (35/35 tests) under ASan/UBSan, ThreadSanitizer (`-DLOB_TSAN=ON`), and Release builds. Multi-producer throughput exceeds single-producer throughput because `pop_batch(64)` amortizes queue mutex overhead across bursts, while 1-by-1 sync latency (~27 µs p50) is dominated by OS thread wakeups rather than matching (~61 ns).*
