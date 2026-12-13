@@ -52,3 +52,15 @@ Measured with Google Benchmark `->UseRealTime()` in Release mode (`-O3 -DNDEBUG`
 | `BM_EngineSyncRoundTripLatency` | 20,000 | 605.7 ms | **33.0k ops/s** | p50 `27.4 µs`, p95 `38.5 µs`, p99 `77.6 µs` |
 
 *Verified clean (35/35 tests) under ASan/UBSan, ThreadSanitizer (`-DLOB_TSAN=ON`), and Release builds. Multi-producer throughput exceeds single-producer throughput because `pop_batch(64)` amortizes queue mutex overhead across bursts, while 1-by-1 sync latency (~27 µs p50) is dominated by OS thread wakeups rather than matching (~61 ns).*
+
+## Phase 6: HTTP Load Generator (`bots/load_gen.py` against `lob_server`)
+
+Measured across 8 concurrent keep-alive worker threads (10,000 requests total, `lob_server` with 4 HTTP threads and WAL enabled):
+
+| Metric | Value | Notes |
+| :--- | :---: | :--- |
+| **HTTP Throughput** | **181 req/s** | 10,000 ok / 0 err in 55.24 s (6,772 trades executed) |
+| **Client End-to-End Latency** | p50 `44.0 ms`, p95 `46.5 ms`, p99 `48.5 ms` | Includes HTTP/JSON framing, sync future wait, and WAL persistence |
+| **Server Engine Latency (`/metrics`)** | p50 `63.7 µs`, p95 `161.3 µs`, p99 `300.7 µs` | Sync queue + match + WAL append path measured inside `lob_server` |
+
+*Comparing in-process engine benchmarks (`5.93M ops/s` 4-producer pipelined, `33.0k ops/s` 1-by-1 sync) against HTTP (`181 req/s`) highlights how network/HTTP serialization and synchronous per-request round-trips dominate tail latency compared to matching (~61 ns in-book).*
