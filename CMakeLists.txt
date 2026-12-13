@@ -31,3 +31,21 @@ target_link_libraries(order_book_tests PRIVATE lob gtest_main)
 target_compile_options(order_book_tests PRIVATE -Wall -Wextra)
 include(GoogleTest)
 gtest_discover_tests(order_book_tests)
+
+option(LOB_BUILD_BENCHMARKS "Build Google Benchmark targets" ON)
+if(LOB_BUILD_BENCHMARKS)
+    include(FetchContent)
+    set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+    set(BENCHMARK_ENABLE_GTEST_TESTS OFF CACHE BOOL "" FORCE)
+    set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+        googlebenchmark
+        URL https://github.com/google/benchmark/archive/refs/tags/v1.9.4.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_MakeAvailable(googlebenchmark)
+
+    add_executable(order_book_bench benchmarks/order_book_bench.cpp)
+    target_link_libraries(order_book_bench PRIVATE lob benchmark::benchmark_main)
+    target_compile_options(order_book_bench PRIVATE -Wall -Wextra -Wpedantic)
+endif()
